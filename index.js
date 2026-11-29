@@ -346,7 +346,26 @@ const isXRLive = (page, title, slotNames = []) => isOn(page.properties['XR']) ||
 const isSpecialColorEvent = (ev, full) => ev.is_special_color === true || /REFRAC7IONS|リフラクションズ/i.test(`${full || ''} ${ev.short_name || ''}`);
 function cleanCastList(arr) {
   if (!Array.isArray(arr)) return [];
-  return uniq(arr.map(n => String(n).replace(/（.*?）|\(.*?\)/g, '').replace(/\s+/g, '').trim()).filter(Boolean));
+  // 「＝」と「=」、「Ⅱ」と「II」のような書き方の違いだけの名前は、同じ人として1つにまとめる（先に出てきた書き方を残す）
+  const seen = new Set(), out = [];
+  for (const n of arr.map(n => String(n).replace(/（.*?）|\(.*?\)/g, '').replace(/\s+/g, '').trim()).filter(Boolean)) {
+    const k = norm(n); if (seen.has(k)) continue; seen.add(k); out.push(n);
+  }
+  return out;
+}
+/**
+ * AIが返した出演者名を、記事の本文と照らし合わせる。本文に書かれていない名前は登録しない
+ *   - AIの読み違い・書き間違い（「東雲庄一郎」「山下一輝」など）が、出演者に紛れ込まないようにするため
+ *   - 全角半角・カタカナ/ひらがな・空白の違いは無視して探す（「アスラン＝BBII世」は「アスラン＝BBⅡ世」と同じ扱い）
+ *   - 本文が取れていないとき（テスト・手動実行など）は、そのまま通す
+ */
+function groundCast(cast, articleText) {
+  if (!articleText) return { keep: cast, dropped: [] };
+  const body = penlightCheck.normalizeText(articleText);
+  const has = n => body.includes(penlightCheck.normalizeText(n));
+  const keep = [], dropped = [];
+  for (const n of cast) (has(n) || (n.includes('・') && n.split('・').every(x => x && has(x))) ? keep : dropped).push(n);
+  return { keep, dropped };
 }
 /**
  * ペンライトのカラー対応がない外部ゲスト（アイマス外からの出演者）。ペンライト設定URL（auto_cast）からだけ外す。
@@ -797,12 +816,23 @@ async function applyEvent(ev, article) {
     const { text, key, name } = schedItems[i];
     const hasNameCol = !!sm2.properties['公演名'];
     const labelText = name && !hasNameCol && !text.includes(name) ? `${text} 「${name}」` : text;   // 「公演名」列がないDBでは、ラベルの末尾に公演名を付ける
-    const cast = cleanCastList(schedItems[i].cast);
+    const grounded = groundCast(cleanCastList(schedItems[i].cast), article.text);
+    if (grounded.dropped.length) warn(`${liveTitle} / ${key}: 記事の本文に見つからない出演者名をAIが返したため、登録しませんでした（${grounded.dropped.join('、')}）\n　記事: ${article.url}`);
+    const cast = grounded.keep;
     const d = parseLabelDate(text, liveStart);
     if (d && liveStart && (Date.parse(d.date) < Date.parse(liveStart) - 864e5 || Date.parse(d.date) > Date.parse(liveEnd) + 864e5))
       warn(`${liveTitle} / ${key}: 公演日(${d.date})がライブ開催日(${liveStart}〜${liveEnd})の範囲外です`);
     let row = schedPagesOfLive(live.id).find(p => norm(propText(p.properties['Day'])) === norm(key));
-    if (!row && !/開演|\d{1,2}\s*[:：]\s*\d{2}/.test(text)) {
+    // 同じ公演でも、記事によってAIの付ける名前が変わることがある（「Day1 昼公演」と「Day1 夕公演」、「Day2」と「Day2 公演」など）。
+    // 開演の日時が書かれていて、同じ開演日時の公演が1つだけ登録済みなら、新しい行は作らずにその行へ反映する
+    if (!row && d && d.start.includes('T')) {
+      const t = Date.parse(d.start);
+      const same = schedPagesOfLive(live.id).filter(p => { const s = dateStart(p, '開演日時'); return s && s.includes('T') && Date.parse(s) === t; });
+      if (same.length === 1) { row = same[0]; console.log(` ├─ 📅 公演 ${key}: 同じ開演日時の「${propText(row.properties['Day'])}」に反映します`); }
+    }
+    // 時刻があるかは、先頭の「Day1:」「Day1 昼公演:」を除いた部分で見る（以前は「Day1: 12月…」の「1: 12」を時刻と見間違えていた）
+    const timed = /開演|開場|\d{1,2}\s*[:：]\s*\d{2}/.test(String(text).replace(/^\s*Day\s*\d+[^:：]*[:：]/i, ''));
+    if (!row && !timed) {
       // 時刻の書かれていない記事（受付のお知らせなど）は「Day1」「Day2」のように日付だけで返ってくる。
       // 同じDay・同じ日の公演（「Day1 昼公演」など）が登録済みなら、日付だけの行は作らない（以前はここで余分な行ができていた）
       const n = (String(key).match(/^Day\s*(\d+)/i) || [])[1];
@@ -834,8 +864,8 @@ async function applyEvent(ev, article) {
       if (d?.open && !propText(row.properties['開場時刻']) && put(sm2, props, '開場時刻', d.open)) changes.push('開場時刻');
       if (changes.length) {
         const u = await W.update({ page_id: row.id, properties: props }); if (u) replacePage(S.sched, u);
-        schedChanged = true; console.log(` ├─ 📅 公演を更新: ${key}（${changes.join('・')}）`);
-        if (merged.length > oldCast.length) news.push(`🎤 出演者が追加されました: ${liveTitle} ${key}（${oldCast.length}名 → ${merged.length}名）`);
+        schedChanged = true; console.log(` ├─ 📅 公演を更新: ${propText(row.properties['Day']) || key}（${changes.join('・')}）`);
+        if (merged.length > oldCast.length) news.push(`🎤 出演者が追加されました: ${liveTitle} ${propText(row.properties['Day']) || key}（${oldCast.length}名 → ${merged.length}名）`);
       }
     }
   }
@@ -912,13 +942,38 @@ async function grab(page, url) {   // ページを開いて、本文・リンク
       }
       const byId = Array.from(document.querySelectorAll('#goods, section[id*="goods" i], div[id*="goods" i]')).find(e => !e.closest('header, nav, footer') && /販売|物販|グッズ|受注|注文/.test(e.innerText || '') && !/チケット|先行|抽選/.test(e.innerText || ''));
       if (byId) return pick(byId);
-      if (/\/goods(\/|\/index\.\w+|\.php)?$/i.test(location.pathname)) { const m = document.querySelector('main, article, #main') || document.body, g = pick(m); g.text = Array.from(m.children).filter(c => !c.matches('header, nav, footer') && !/menu|share/i.test(`${c.id} ${c.className}`)).map(c => c.innerText || '').join('\n'); g.whole = true; return g; }
+      if (/\/goods(\/[^/]*|\.php)?$/i.test(location.pathname)) { const m = document.querySelector('main, article, #main') || document.body, g = pick(m); g.text = Array.from(m.children).filter(c => !c.matches('header, nav, footer') && !/menu|share/i.test(`${c.id} ${c.className}`)).map(c => c.innerText || '').join('\n'); g.whole = true; return g; }
       return null;
     })(),
   }));
 }
 // 本文が短くても、物販の欄や販売ページへのリンクがあれば「ある」とみなす（バナー1枚だけの物販ページがあるため）
 const isNotFound = g => !g || /404|Not Found|見つかりません/i.test(g.title || '') || (String(g.text || '').length < 200 && !(g.goods && (g.goods.anchors.some(a => /asobistore\.jp\/feature\/|qo-kun\.com/.test(a.href)) || /販売|物販|グッズ/.test(g.goods.text))));
+/**
+ * ツアー（同じ公式サイトを、会場ごとの複数のライブで使う）のときの、このライブの会場名。ツアーでなければ ''
+ *   例: 「SideM FBFes長野」「SideM FBFes幕張」→ それぞれ「長野」「幕張」（ほかのライブ名と共通の頭を除いた残り）
+ */
+function venueKeyOf(title, siblingTitles) {
+  if (!siblingTitles.length) return '';
+  let n = 0;
+  for (const t of siblingTitles) { let i = 0; while (i < title.length && i < t.length && title[i] === t[i]) i++; n = Math.max(n, i); }
+  return title.slice(n).replace(/^[\s・｜|]+/, '').trim();
+}
+// 物販ページのURLに入る会場名（ローマ字）。会場別の物販ページ（…/goods/nagano.php など）を見分けるのに使う
+const VENUE_ROMAJI = { 長野: 'nagano', 幕張: 'makuhari', 横浜: 'yokohama', 大阪: 'osaka', 名古屋: 'nagoya', 福岡: 'fukuoka', 東京: 'tokyo', 仙台: 'sendai', 宮城: 'miyagi', 札幌: 'sapporo', 北海道: 'hokkaido', 神戸: 'kobe', 埼玉: 'saitama', 千葉: 'chiba', 福井: 'fukui', 愛知: 'aichi', 広島: 'hiroshima', 静岡: 'shizuoka', 沖縄: 'okinawa', 京都: 'kyoto', 新潟: 'niigata', 石川: 'ishikawa', 金沢: 'kanazawa', 熊本: 'kumamoto', 岡山: 'okayama' };
+/**
+ * 物販ページがこの会場のものか。true: この会場 / false: ツアーのほかの会場 / null: 会場が分からない（全会場共通のページ）
+ *   URLの …/goods/ より後ろに会場名（ローマ字）があればそれで、なければページの題名に会場名があるかで判断する
+ */
+function venueOf(g, place, others = []) {
+  const file = (String(g.url || '').toLowerCase().replace(/[?#].*$/, '').match(/\/goods(\/.*)?$/) || ['', ''])[1] || '';   // サイト名に地名が入っていても間違えないよう、…/goods/ より後ろだけを見る
+  const inUrl = Object.entries(VENUE_ROMAJI).find(([, r]) => new RegExp(`[/_-]${r}([._/-]|$)`).test(file));
+  if (inUrl) return place.includes(inUrl[0]);
+  const t = String(g.title || '');
+  if (t.includes(place)) return true;
+  if (others.some(o => o && t.includes(o))) return false;
+  return null;
+}
 /** 物販ページの候補URL。live_event/ に加えて、live_events/（xRなど）・va-liv/event/（ヴイアラ）の形も */
 function goodsUrlsOf(official) {
   const out = merch.deriveGoodsUrls(official);
@@ -1026,6 +1081,21 @@ async function scrapeMerch(page) {
         } catch (e) { /* なし */ }
       }
       if (!g) { console.log(' ├─ ⏩ 物販ページが見つかりません'); continue; }
+      // ツアーのときは、この会場の物販ページを読む（ほかの会場のページの内容を、このライブに書かないようにする）
+      const sibs = S.live.pages.filter(p => p !== live && propText(p.properties['公式URL']) === official).map(p => titleOf(p, S.live.meta)).filter(Boolean);
+      const place = venueKeyOf(title, sibs);
+      if (place) {
+        const others = sibs.map(t => venueKeyOf(t, [title, ...sibs.filter(x => x !== t)])).filter(Boolean);
+        const v = venueOf(g, place, others);
+        if (v !== true) {
+          const r = VENUE_ROMAJI[place];
+          const a = (g.anchors || []).find(a => /\/goods\//.test(a.href) && a.href !== g.url && ((a.text || '').includes(place) || (r && a.href.toLowerCase().includes(r))));
+          let y = null;
+          if (a) { try { y = await grab(page, a.href); } catch (e) { /* なし */ } }
+          if (y && !isNotFound(y) && venueOf(y, place, others) !== false) g = y;
+          else if (v === false) { console.log(` ├─ ⏩ ${place}公演の物販ページはまだありません（ツアーのほかの会場のページだけでした: ${g.url}）`); continue; }
+        }
+      }
       if (!g.goods) { warn(`${title}: 物販ページに GOODS欄（#goodsCol）が見つかりませんでした。ほかの欄の値が混ざるのを防ぐため、このライブの物販は更新しません（${g.url}）${g.goodsIds?.length ? ` ページ内のgoods系の要素: ${g.goodsIds.join(' , ')}` : ' ページ内にgoods系の要素は見つかりませんでした'}`); continue; }
       const year = Number(dateStart(live, 'ライブ開催日').slice(0, 4)) || new Date().getFullYear();
       const dig = merch.extractDigitalOrder(g.goods.anchors), onsite = merch.extractOnsite(g.goods.text);
@@ -1372,7 +1442,7 @@ async function run() {
       }
       let firstLive = null;
       for (const ev of evs) {
-        try { const lv = await applyEvent(ev, article); firstLive = firstLive || lv; processed++; }
+        try { const lv = await applyEvent(ev, { ...article, text }); firstLive = firstLive || lv; processed++; }   // 本文は、出演者名の照らし合わせ（groundCast）に使う
         catch (e) { warn(`「${ev.short_name || ev.full_official_name}」の反映に失敗: ${e.message}`); }
       }
       await recordLog(article.url, title, '対象', firstLive); handled++;
@@ -1396,6 +1466,6 @@ async function run() {
   if (warns.length) { console.log(`\n⚠️ 確認が必要な点 (${warns.length}件)`); warns.forEach(w => console.log(' - ' + w)); }
 }
 
-module.exports = { presaleFromNews, siteSlugOf, goodsUrlsOf, geminiJson, pickFallbacks, aiMessage, buildAiReport, aiState, resetAI: () => { aiDownStreak = 0; }, scrapeMerch, enrichPresale, upsertMerch, setAI, merchHashes, news, newsMessage, notify, warnMessage, readMeta, normalizeScheduleKeys, S, loadAll, applyEvent, buildEvents, buildBodyBlocks, pickCurrent, slotState, recordLog, isProcessed, syncEventsJson, syncOnly,
-  parseLabelDate, nameFromRemainder, penlightCast, isXRLive, effectiveLottery, composeSchedLabel, splitDuplicateKeys, enforceShortName, normalizeBrands, buildPenlightUrl, cleanCastList, toNotionDate, put, relName, dkey, warns };
+module.exports = { presaleFromNews, siteSlugOf, goodsUrlsOf, venueKeyOf, venueOf, geminiJson, pickFallbacks, aiMessage, buildAiReport, aiState, resetAI: () => { aiDownStreak = 0; }, scrapeMerch, enrichPresale, upsertMerch, setAI, merchHashes, news, newsMessage, notify, warnMessage, readMeta, normalizeScheduleKeys, S, loadAll, applyEvent, buildEvents, buildBodyBlocks, pickCurrent, slotState, recordLog, isProcessed, syncEventsJson, syncOnly,
+  parseLabelDate, nameFromRemainder, penlightCast, groundCast, isXRLive, effectiveLottery, composeSchedLabel, splitDuplicateKeys, enforceShortName, normalizeBrands, buildPenlightUrl, cleanCastList, toNotionDate, put, relName, dkey, warns };
 if (require.main === module) run();
