@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-11-29T17:58:43.835Z",
+  "checkedAt": "2026-11-30T14:59:44.044Z",
   "count": 125,
   "warnHash": "6169f65b4f6a",
   "aiHash": "",
@@ -16,5 +16,23 @@
     "https://shop.asobistore.jp/feature/sidem_fbfes_wsi": "0c6f495c08fd",
     "https://shop.asobistore.jp/feature/sidempm2027": "8db6e9b85954",
     "https://shop.asobistore.jp/feature/283_noctchill": "8c9078de6580"
+  },
+  "bodies": {
+    "42317392-1f2b-8153-bab1-e92359f6a10a": "a6cf48ceaf82",
+    "42317392-1f2b-8119-935d-ce30615e4009": "7edc92cd0fa4",
+    "41117392-1f2b-8186-8916-f4cf788e5dce": "dc099d61c49c",
+    "41117392-1f2b-81e9-81fd-ef04a146fb52": "5be490cf8309",
+    "40b17392-1f2b-81ef-b7c3-cec65c94a96e": "16bcf1dfa611",
+    "40317392-1f2b-8014-b1d1-cdd6282351c6": "4daeb989dcde",
+    "40317392-1f2b-8003-bcef-d2ad6a6a9d8c": "bc5b7d522f47",
+    "40317392-1f2b-8059-8c01-eb13b47dac3e": "0e1c953fa5dc",
+    "40317392-1f2b-8035-a390-c9790e2e057d": "230e9d15d811",
+    "3ff17392-1f2b-81ea-8b83-cc74cf8d6fcd": "936c3ab06836",
+    "3ff17392-1f2b-8141-a1c4-ef05576e23b9": "c077633a5f77",
+    "3ff17392-1f2b-8176-aeb2-f56310488ffe": "20f385e98db3",
+    "3fd17392-1f2b-81cc-8bf0-c1729b12df50": "9e20ec316a3a",
+    "3fd17392-1f2b-81c3-933e-d8a5fa53cb24": "7085b5282688",
+    "3fc17392-1f2b-8140-b7d2-d010e0ce7f7a": "1c2a4f55fa6c",
+    "3fc17392-1f2b-814d-85d9-feaae3a8339e": "aa278c6780e6"
   }
 }
