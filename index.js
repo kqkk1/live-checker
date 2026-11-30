@@ -704,7 +704,8 @@ function bodyOf(live, special = false, fullName = '') {
     mapUrl: propText(live.properties['地図URL']), accessUrl: propText(live.properties['アクセスURL']), officialUrl: propText(live.properties['公式URL']) };
   const rows = schedPagesOfLive(live.id).map(p => ({ key: propText(p.properties['Day']), label: propText(p.properties['表示ラベル']), cast: cleanCastList(propText(p.properties['出演者']).split(',')) }));
   const blocks = buildBodyBlocks(info, rows, special || isOn(live.properties['特別カラー']));
-  return { blocks, hash: crypto.createHash('sha1').update(JSON.stringify(blocks)).digest('hex').slice(0, 12) };
+  // 先頭の「v2」は作り方の版。作り方（古い形式のブロックの消し方など）を変えたときに上げると、次の同期で、これからのライブのサイドピークを一度作り直す
+  return { blocks, hash: crypto.createHash('sha1').update('v2|' + JSON.stringify(blocks)).digest('hex').slice(0, 12) };
 }
 /** 毎回の同期で、ライブ行の一覧表示用の列とサイドピークを、DBの今の内容に合わせる（変わったものだけ書き直す。ロック中のライブは触らない） */
 async function refreshLiveViews() {
@@ -730,17 +731,23 @@ async function refreshLiveViews() {
   }
   if (!rows && !bodies) console.log(' ├─ 一覧の列・サイドピークは、すべて最新でした');
 }
+/**
+ * サイドピークの、自動で作ったブロックか（作り直すときに消すもの。手で書いたメモ等は残す）
+ *   古い形式（ペンライト設定のリンクを、子ブロックなしの箇条書きや段落に直接書いていたもの）も含める。
+ *   以前はこれを見分けられず、作り直すたびに古い人数のリンクがページの先頭に残っていた（SideM×シャニ合同の「29名」など）
+ */
+function isGeneratedBlock(b) {
+  const penlight = rt => (rt || []).some(t => /penlight-supporter\.onrender\.com/.test(t.href || t.text?.link?.url || ''));
+  return (b.type === 'callout' && ['🔗', '🏟️'].includes(b.callout?.icon?.emoji)) ||
+    (b.type === 'heading_3' && plain(b.heading_3?.rich_text).startsWith('📍')) ||
+    (b.type === 'bulleted_list_item' && (b.has_children || penlight(b.bulleted_list_item?.rich_text))) ||
+    (b.type === 'paragraph' && penlight(b.paragraph?.rich_text));
+}
 // 自動生成した種類のブロックだけを入れ替える（手で書いたメモ等は残す）
 async function rebuildBody(pageId, blocks) {
   if (DRY) { console.log(' │ [DRY] サイドピークを再生成'); return; }
   const res = await api(() => notion.blocks.children.list({ block_id: pageId, page_size: 100 }));
-  for (const b of res.results) {
-    const gen =
-      (b.type === 'callout' && ['🔗', '🏟️'].includes(b.callout?.icon?.emoji)) ||
-      (b.type === 'heading_3' && plain(b.heading_3?.rich_text).startsWith('📍')) ||
-      (b.type === 'bulleted_list_item' && b.has_children);
-    if (gen) await W.del(b.id);
-  }
+  for (const b of res.results) if (isGeneratedBlock(b)) await W.del(b.id);
   await W.append(pageId, blocks);
 }
 
@@ -1535,6 +1542,6 @@ async function run() {
   if (warns.length) { console.log(`\n⚠️ 確認が必要な点 (${warns.length}件)`); warns.forEach(w => console.log(' - ' + w)); }
 }
 
-module.exports = { presaleFromNews, siteSlugOf, goodsUrlsOf, venueKeyOf, venueOf, geminiJson, pickFallbacks, aiMessage, buildAiReport, aiState, resetAI: () => { aiDownStreak = 0; }, scrapeMerch, enrichPresale, upsertMerch, setAI, merchHashes, news, newsMessage, notify, warnMessage, readMeta, normalizeScheduleKeys, S, loadAll, applyEvent, buildEvents, buildBodyBlocks, pickCurrent, slotState, recordLog, isProcessed, syncEventsJson, syncOnly,
+module.exports = { presaleFromNews, siteSlugOf, goodsUrlsOf, venueKeyOf, venueOf, isGeneratedBlock, geminiJson, pickFallbacks, aiMessage, buildAiReport, aiState, resetAI: () => { aiDownStreak = 0; }, scrapeMerch, enrichPresale, upsertMerch, setAI, merchHashes, news, newsMessage, notify, warnMessage, readMeta, normalizeScheduleKeys, S, loadAll, applyEvent, buildEvents, buildBodyBlocks, pickCurrent, slotState, recordLog, isProcessed, syncEventsJson, syncOnly,
   parseLabelDate, nameFromRemainder, penlightCast, groundCast, isXRLive, effectiveLottery, composeSchedLabel, splitDuplicateKeys, enforceShortName, normalizeBrands, buildPenlightUrl, cleanCastList, toNotionDate, put, relName, dkey, warns };
 if (require.main === module) run();
