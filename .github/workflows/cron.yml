@@ -87,8 +87,9 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           # 使うAIモデル。最新版（gemini-flash-latest）は混雑で止まりやすいので、1つ前のFlashに固定し、
           # 混雑・1日の上限のときだけ、同じ格の最新版Flashで同じ依頼をやり直す（軽量モデルは使わない）
+          # 最後の gemini-flash-latest は、上の2つが提供終了になっても止まらないための保険（常にその時点の最新のFlashを指す）
           GEMINI_PRIMARY: gemini-3.6-flash
-          GEMINI_MODELS: gemini-3.8-flash
+          GEMINI_MODELS: gemini-3.8-flash,gemini-flash-latest
           DRY: ${{ inputs.dry }}
           MAX: ${{ inputs.max }}
         run: |
