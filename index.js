@@ -532,7 +532,7 @@ function splitDuplicateKeys(items) {
  *   日時が同じ枠どうしは、新しく作られた枠を先にする（読み込んだ順番によって、選ばれる枠が変わらないように）
  * ===================================================================== */
 function slotState(s, now = Date.now()) {
-  const st = s.start ? Date.parse(s.start) : null, en = s.end ? Date.parse(s.end) : null;
+  const st = s.start ? Date.parse(s.start) : null, en = s.end ? Date.parse(s.end) : (s.until ? Date.parse(s.until) : null);   // until: 締切が書かれていない枠の、受付終了とみなす日時（withImpliedEnd）
   if (en && en < now) return 'closed';
   if (st && st > now) return 'before';
   return (st || en) ? 'open' : 'tbd';
@@ -552,6 +552,23 @@ function pickCurrent(slots, now = Date.now()) {
   return slots[0];
 }
 
+/**
+ * 締切が書かれていない受付枠の扱い（受付枠DBの値は変えず、「今の枠」の判定と表示だけに使う）
+ *   ・当日券: 最後の公演の開演時刻を締切とみなす（それより後には買えないため）。表示もこの締切にする
+ *   ・それ以外: ライブの最終日が終わったら受付終了とみなす（締切は表示しない）
+ *   以前は、締切のない当日券がライブの後もずっと「受付中」扱いになり、終わった受付として表示され続けていた
+ */
+function withImpliedEnd(slots, livePage, schedPages) {
+  const lastDay = (dateEnd(livePage, 'ライブ開催日') || dateStart(livePage, 'ライブ開催日')).slice(0, 10);
+  const dayEnd = lastDay ? `${lastDay}T23:59:00.000+09:00` : '';
+  const shows = schedPages.map(p => dateStart(p, '開演日時')).filter(x => x && x.includes('T')).sort((a, b) => Date.parse(a) - Date.parse(b));
+  const lastShow = shows[shows.length - 1] || '';
+  return slots.map(x => {
+    if (x.end) return x;
+    if (/当日/.test(x.name || '') && (lastShow || dayEnd)) return { ...x, end: lastShow || dayEnd, impliedEnd: true };
+    return dayEnd ? { ...x, until: dayEnd } : x;
+  });
+}
 /**
  * 現在の受付枠の当落発表日（events.json に出す値）。基本は受付枠DBの値。
  * 受付枠の値が空のときだけ、ライブ行に手で入力された「当落発表日」を使う。ただし次の場合は使わない（古い写しの可能性があるため）
@@ -653,6 +670,65 @@ function buildBodyBlocks(live, schedRows, special) {
       children: [{ object: 'block', type: 'paragraph', paragraph: { rich_text: para } }] } });
   }
   return blocks;
+}
+/* ---- ライブ行の一覧表示用の列（受付枠・受付期間・当落発表日）と、サイドピーク ----
+ *   どちらも、受付枠DB・公演日程DBの内容の写し。記事を処理したときに加えて、毎回の同期（refreshLiveViews）でも、DBの今の内容に合わせる
+ *   （以前は記事を処理したときだけ書き直していたため、受付の切り替わりや、Notionでの出演者の手直しが反映されず、古いまま残っていた） */
+function currentSlotOf(live) {
+  const slots = withImpliedEnd(slotsOfLive(live.id), live, schedPagesOfLive(live.id));
+  return { cur: pickCurrent(slots), slots };
+}
+function liveViewProps(live) {
+  const { cur, slots } = currentSlotOf(live);
+  if (!cur) return null;
+  const meta = S.live.meta, props = {};
+  put(meta, props, '受付枠', cur.name);
+  put(meta, props, '受付期間', cur.start && cur.end ? { start: cur.start, end: cur.end } : (cur.start || cur.end || null));
+  // 受付枠に当落発表日がなく、ライブ行にだけ手入力されている場合は、その値を消さない
+  const el = effectiveLottery(live, cur, slots);
+  if (el.source !== 'live') put(meta, props, '当落発表日', cur.lottery || null);
+  return props;
+}
+function liveViewChanged(live) {
+  const { cur, slots } = currentSlotOf(live);
+  if (!cur) return false;
+  const eq = (a, b) => sameDate(a || '', b || '');
+  if (propText(live.properties['受付枠']) !== cur.name) return true;
+  if (!eq(dateStart(live, '受付期間'), cur.start || cur.end) || !eq(dateEnd(live, '受付期間'), cur.start && cur.end ? cur.end : '')) return true;
+  return effectiveLottery(live, cur, slots).source !== 'live' && !eq(dateStart(live, '当落発表日'), cur.lottery);
+}
+let _bh = null;
+const bodyHashes = () => (_bh = _bh || (readMeta().bodies || {}));   // ライブごとの、最後に作ったサイドピークの内容のハッシュ（変わったときだけ作り直す）
+function bodyOf(live, special = false, fullName = '') {
+  const info = { title: titleOf(live, S.live.meta), fullName: propText(live.properties['正式名称']) || fullName, venue: propText(live.properties['会場']), station: propText(live.properties['最寄り駅']),
+    mapUrl: propText(live.properties['地図URL']), accessUrl: propText(live.properties['アクセスURL']), officialUrl: propText(live.properties['公式URL']) };
+  const rows = schedPagesOfLive(live.id).map(p => ({ key: propText(p.properties['Day']), label: propText(p.properties['表示ラベル']), cast: cleanCastList(propText(p.properties['出演者']).split(',')) }));
+  const blocks = buildBodyBlocks(info, rows, special || isOn(live.properties['特別カラー']));
+  return { blocks, hash: crypto.createHash('sha1').update(JSON.stringify(blocks)).digest('hex').slice(0, 12) };
+}
+/** 毎回の同期で、ライブ行の一覧表示用の列とサイドピークを、DBの今の内容に合わせる（変わったものだけ書き直す。ロック中のライブは触らない） */
+async function refreshLiveViews() {
+  const today = nowJST(), bh = bodyHashes();
+  let rows = 0, bodies = 0;
+  for (const live of S.live.pages) {
+    const title = titleOf(live, S.live.meta);
+    if (!title || isLocked(live)) continue;
+    try {
+      if (liveViewChanged(live)) {
+        const props = liveViewProps(live);
+        if (props && Object.keys(props).length) { const u = await W.update({ page_id: live.id, properties: props }); if (u) replacePage(S.live, u); rows++; console.log(` ├─ 🔄 ${title}: 一覧の受付枠・受付期間を、受付枠DBの今の枠（${currentSlotOf(live).cur.name}）に合わせました`); }
+      }
+      const b = bodyOf(live);
+      if (bh[live.id] === b.hash) continue;
+      const end = (dateEnd(live, 'ライブ開催日') || dateStart(live, 'ライブ開催日')).slice(0, 10);
+      // まだ記録がない終わったライブは、作り直さずに記録だけする（初回に、過去のライブまで全部書き直さないため）
+      if (bh[live.id] === undefined && end && end < today) { if (!DRY) bh[live.id] = b.hash; continue; }
+      await rebuildBody(live.id, b.blocks);
+      if (!DRY) bh[live.id] = b.hash;
+      bodies++; console.log(` ├─ 📝 ${title}: サイドピークを、公演日程DBの今の内容で作り直しました`);
+    } catch (e) { warn(`${title}: 一覧の列・サイドピークを最新にできませんでした（${e.message}）`); }
+  }
+  if (!rows && !bodies) console.log(' ├─ 一覧の列・サイドピークは、すべて最新でした');
 }
 // 自動生成した種類のブロックだけを入れ替える（手で書いたメモ等は残す）
 async function rebuildBody(pageId, blocks) {
@@ -877,23 +953,13 @@ async function applyEvent(ev, article) {
 
   /* --- 一覧表示用の列と、サイドピークを最新化 --- */
   if (!isLocked(live)) {
-    const props = {};
-    const cur = pickCurrent(slotsOfLive(live.id));
-    // 既存のビュー（受付枠／受付期間／当落発表日）を壊さないよう、現在の枠の内容を書き戻す
-    if (cur) {
-      put(meta, props, '受付枠', cur.name);
-      put(meta, props, '受付期間', cur.start && cur.end ? { start: cur.start, end: cur.end } : (cur.start || cur.end || null));
-      // 受付枠に当落発表日がなく、ライブ行にだけ手入力されている場合は、その値を消さない（以前はここで空に戻していた）
-      const el = effectiveLottery(live, cur, slotsOfLive(live.id));
-      if (el.source !== 'live') put(meta, props, '当落発表日', cur.lottery || null);
-    }
+    const props = liveViewProps(live) || {};   // 既存のビュー（受付枠／受付期間／当落発表日）を壊さないよう、現在の枠の内容を書き戻す
     put(meta, props, '最終自動更新', new Date().toISOString());
     const u = await W.update({ page_id: live.id, properties: props }); if (u) { replacePage(S.live, u); live = u; }
     if (created || bodyChanged || schedChanged) {
-      const info = { title: liveTitle, fullName: propText(live.properties['正式名称']) || full, venue: propText(live.properties['会場']), station: propText(live.properties['最寄り駅']),
-        mapUrl: propText(live.properties['地図URL']), accessUrl: propText(live.properties['アクセスURL']), officialUrl: propText(live.properties['公式URL']) };
-      const rows = schedPagesOfLive(live.id).map(p => ({ key: propText(p.properties['Day']), label: propText(p.properties['表示ラベル']), cast: cleanCastList(propText(p.properties['出演者']).split(',')) }));
-      await rebuildBody(live.id, buildBodyBlocks(info, rows, special || isOn(live.properties['特別カラー'])));
+      const b = bodyOf(live, special, full);
+      await rebuildBody(live.id, b.blocks);
+      if (!DRY) bodyHashes()[live.id] = b.hash;
       console.log(' ├─ 📝 サイドピークを最新化しました');
     }
   }
@@ -1196,7 +1262,7 @@ function buildEvents({ live, slot, sched, merch: mdb }, now = Date.now()) {
     const title = propText(page.properties[lt]);
     if (!title) continue;
     const g = n => propText(page.properties[n]);
-    const slots = slot.pages.filter(p => relIds(p, slotRel).includes(page.id)).map(p => {
+    let slots = slot.pages.filter(p => relIds(p, slotRel).includes(page.id)).map(p => {
       const name = propText(p.properties['枠名']) || propText(p.properties[titleName(slot.meta)]).split('｜').slice(1).join('｜');
       return { name, kind: propText(p.properties['種別']) || (/先着/.test(name) ? '先着' : '抽選'), start: dateStart(p, '受付開始'), end: dateStart(p, '締切'), lottery: dateStart(p, '当落発表日'), created: p.created_time || '' };
     });
@@ -1204,6 +1270,8 @@ function buildEvents({ live, slot, sched, merch: mdb }, now = Date.now()) {
       const tier = propText(page.properties['受付枠']), st = dateStart(page, '受付期間'), en = dateEnd(page, '受付期間');
       if (tier || st) slots.push({ name: tier, kind: /先着/.test(tier) ? '先着' : '抽選', start: st, end: en, lottery: dateStart(page, '当落発表日') });
     }
+    // 締切の書かれていない枠（当日券など）は、公演日程から締切を補って判定する（withImpliedEnd）
+    slots = withImpliedEnd(slots, page, sched.pages.filter(p => relIds(p, schedRel).includes(page.id)));
     const cur = pickCurrent(slots, now);
     const lotEff = effectiveLottery(page, cur, slots);
     if (lotEff.source === 'live') issues.push(`${title}: 当落発表日（${lotEff.value.slice(0, 10)}）が、ライブ行にだけ入力されています。受付枠DBの「${cur.name}」の行の「当落発表日」にも入力してください（今回はライブ行の値を使って表示します）`);
@@ -1254,6 +1322,7 @@ async function syncEventsJson() {
   await loadAll();   // 最新の状態を読み直す
   const { events, issues } = buildEvents(S);
   issues.forEach(warn);
+  await refreshLiveViews();   // ライブ行の一覧表示用の列・サイドピークも、DBの今の内容に合わせる
   // ペンライト設定URLには、スプシ（カラーデータ）にいる名前だけを入れる（アイマス外のゲスト・スプシ未登録の名前は自動で外す）
   const known = await penlightCheck.knownChecker();
   if (known) {
@@ -1274,7 +1343,7 @@ async function syncEventsJson() {
   const prevAi = readMeta().aiHash || '';
   // 今回AIを1度も使わなかった（記録も変わらない）ときは、前回の記録を残す（「復旧」を、取り込めていないのに知らせないため）
   const aiHash = buildAiReport().length ? crypto.createHash('sha1').update(aiReport.join('\n')).digest('hex').slice(0, 12) : (aiState.ok > 0 ? '' : prevAi);
-  fs.writeFileSync(META_PATH, JSON.stringify({ checkedAt: new Date().toISOString(), count: events.length, warnHash, aiHash, merch: merchHashes() }, null, 2), 'utf8');
+  fs.writeFileSync(META_PATH, JSON.stringify({ checkedAt: new Date().toISOString(), count: events.length, warnHash, aiHash, merch: merchHashes(), bodies: bodyHashes() }, null, 2), 'utf8');
   console.log(`✅ events.json の同期完了！ (全 ${events.length} 件)`);
   return { warnChanged: warns.length > 0 && warnHash !== prev, aiChanged: aiReport.length > 0 && aiHash !== prevAi, aiRecovered: !!prevAi && !aiHash && aiState.ok > 0 };   // 前回と同じ警告なら、通知しない
 }
