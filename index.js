@@ -381,8 +381,9 @@ function penlightCast(castArray, extra = '') {
 }
 /**
  * ペンライト設定のURL
- *   ref（{ live: ライブのページID, day: 公演のキー }）を渡すと、URLに live と day を付ける。
+ *   ref（{ live: ライブのページID, show: 公演日程のページID }）を渡すと、URLに live と show を付ける。
  *   拡張機能（v4.7.1〜）は、これを見て events.json から出演者全員の名前を読む（人数が多くてもURLが長くならない）。
+ *   公演はページIDで指すので、同じ日に昼・夜の公演があっても、名前の付け方に関係なく取り違えない。
  *   auto_cast（名前の一覧）も、古い版の拡張機能のために入るだけ入れる。
  *   Notion のリンクは2000文字までなので、URL全体を1900文字以内にする（auto_cast が途中までになることがある）
  */
@@ -390,7 +391,7 @@ function buildPenlightUrl(castArray, isSpecial = false, ref = null) {
   const base = 'https://penlight-supporter.onrender.com/setlist';
   const cast = cleanCastList(castArray);
   const params = [];
-  if (ref && ref.live && ref.day && cast.length) params.push(`live=${String(ref.live).replace(/-/g, '')}`, `day=${encodeURIComponent(ref.day)}`);
+  if (ref && ref.live && ref.show && cast.length) params.push(`live=${String(ref.live).replace(/-/g, '')}`, `show=${String(ref.show).replace(/-/g, '')}`);
   if (isSpecial) params.push('special=1');
   const head = params.length ? `${base}?${params.join('&')}` : base;
   if (!cast.length) return head;
@@ -403,7 +404,7 @@ function buildPenlightUrl(castArray, isSpecial = false, ref = null) {
   return castStr ? `${head}${params.length ? '&' : '?'}auto_cast=${encodeURIComponent(castStr)}` : head;
 }
 
-/** events.json の公演に入れる、ペンライト設定の項目（penlightNames は、拡張機能が live と day から読む名前の一覧） */
+/** events.json の公演に入れる、ペンライト設定の項目（penlightNames は、拡張機能が live と show から読む名前の一覧） */
 function penlightFields(names, isSpecial, ref) {
   return { penlightCastCount: names.length, penlightNames: names, penlightUrl: buildPenlightUrl(names, isSpecial, ref) };
 }
@@ -674,12 +675,12 @@ function buildBodyBlocks(live, schedRows, special) {
     const countText = cast.length ? `（出演: ${cast.length}名 自動セット）` : '（手動セット画面へ）';
     const para = special ? [
       { type: 'text', text: { content: '🎨 ' } },
-      { type: 'text', text: { content: `${key} のペンライト設定を作成する【特別カラー対応】${countText}`, link: { url: buildPenlightUrl(cast, true, { live: live.liveId, day: key }) } }, annotations: { bold: true, color: 'purple' } },
+      { type: 'text', text: { content: `${key} のペンライト設定を作成する【特別カラー対応】${countText}`, link: { url: buildPenlightUrl(cast, true, { live: live.liveId, show: r.id }) } }, annotations: { bold: true, color: 'purple' } },
       { type: 'text', text: { content: ' ｜ ' }, annotations: { color: 'gray' } },
-      { type: 'text', text: { content: '通常色で作成', link: { url: buildPenlightUrl(cast, false, { live: live.liveId, day: key }) } }, annotations: { color: 'gray' } },
+      { type: 'text', text: { content: '通常色で作成', link: { url: buildPenlightUrl(cast, false, { live: live.liveId, show: r.id }) } }, annotations: { color: 'gray' } },
     ] : [
       { type: 'text', text: { content: '🪄 ' } },
-      { type: 'text', text: { content: `${key} のペンライト設定を作成する${countText}`, link: { url: buildPenlightUrl(cast, false, { live: live.liveId, day: key }) } }, annotations: { bold: true, color: 'purple' } },
+      { type: 'text', text: { content: `${key} のペンライト設定を作成する${countText}`, link: { url: buildPenlightUrl(cast, false, { live: live.liveId, show: r.id }) } }, annotations: { bold: true, color: 'purple' } },
     ];
     blocks.push({ object: 'block', type: 'bulleted_list_item', bulleted_list_item: {
       rich_text: [{ type: 'text', text: { content: label }, annotations: { bold: true } }],
@@ -718,7 +719,7 @@ const bodyHashes = () => (_bh = _bh || (readMeta().bodies || {}));   // ライ�
 function bodyOf(live, special = false, fullName = '') {
   const info = { liveId: live.id, title: titleOf(live, S.live.meta), fullName: propText(live.properties['正式名称']) || fullName, venue: propText(live.properties['会場']), station: propText(live.properties['最寄り駅']),
     mapUrl: propText(live.properties['地図URL']), accessUrl: propText(live.properties['アクセスURL']), officialUrl: propText(live.properties['公式URL']) };
-  const rows = schedPagesOfLive(live.id).map(p => ({ key: propText(p.properties['Day']), label: propText(p.properties['表示ラベル']), cast: cleanCastList(propText(p.properties['出演者']).split(',')) }));
+  const rows = schedPagesOfLive(live.id).map(p => ({ id: p.id, key: propText(p.properties['Day']), label: propText(p.properties['表示ラベル']), cast: cleanCastList(propText(p.properties['出演者']).split(',')) }));
   const blocks = buildBodyBlocks(info, rows, special || isOn(live.properties['特別カラー']));
   // 先頭の「v2」は作り方の版。作り方（古い形式のブロックの消し方など）を変えたときに上げると、次の同期で、これからのライブのサイドピークを一度作り直す
   return { blocks, hash: crypto.createHash('sha1').update('v2|' + JSON.stringify(blocks)).digest('hex').slice(0, 12) };
@@ -1305,7 +1306,7 @@ function buildEvents({ live, slot, sched, merch: mdb }, now = Date.now()) {
       .map(p => {
         const key = propText(p.properties['Day']);
         const c = composeSchedLabel(key, p);   // 表示ラベルに時刻がなければ、開演日時・開場時刻の列から組み立てる（Pages は「:」より前を公演キーにする）
-        return { key, label: c.label, name: c.name, castNames: cleanCastList(propText(p.properties['出演者']).split(',')), noPenlight: propText(p.properties['ペンライト対象外']), setlistUrl: propText(p.properties['セトリURL']) };
+        return { id: p.id, key, label: c.label, name: c.name, castNames: cleanCastList(propText(p.properties['出演者']).split(',')), noPenlight: propText(p.properties['ペンライト対象外']), setlistUrl: propText(p.properties['セトリURL']) };
       });
     // 日付だけの古い行（時刻も公演名もない）が、同じ日の時刻つきの行と並んでいるときは、古い行を出さない（公演が重複して見えるため）
     const dateOf = r => (parseLabelDate(r.label, ds) || {}).date;
@@ -1313,7 +1314,7 @@ function buildEvents({ live, slot, sched, merch: mdb }, now = Date.now()) {
       const r = rawSched[k], d = dateOf(r);
       if (d && !/開演/.test(r.label) && !r.name && !r.setlistUrl && rawSched.some((o, j) => j !== k && /開演/.test(o.label) && dateOf(o) === d)) { issues.push(`${title} / ${r.key}: 日付だけの古い公演行です（同じ日に時刻つきの公演行があります）。公演日程DBで削除してください`); rawSched.splice(k, 1); }
     }
-    const schedules = normalizeScheduleKeys(rawSched, ds).map(x => ({ label: x.label, ...(x.title ? { title: x.title } : {}), ...(x.name ? { name: x.name } : {}), ...(x.setlistUrl ? { setlistUrl: x.setlistUrl } : {}), castCount: x.castNames.length, castNames: x.castNames, ...penlightFields(penlightCast(x.castNames, x.noPenlight), special, { live: page.id, day: dkey(x.label) }) }));
+    const schedules = normalizeScheduleKeys(rawSched, ds).map(x => ({ id: x.id, label: x.label, ...(x.title ? { title: x.title } : {}), ...(x.name ? { name: x.name } : {}), ...(x.setlistUrl ? { setlistUrl: x.setlistUrl } : {}), castCount: x.castNames.length, castNames: x.castNames, ...penlightFields(penlightCast(x.castNames, x.noPenlight), special, { live: page.id, show: x.id }) }));
     // 検査
     for (const s of schedules) { const d = parseLabelDate(s.label, ds); if (d && ds && (Date.parse(d.date) < Date.parse(ds) - 864e5 || Date.parse(d.date) > Date.parse(de) + 864e5)) issues.push(`${title} / ${dkey(s.label)}: 公演日(${d.date})がライブ開催日(${ds}〜${de})の範囲外`); }
     if (!g('会場')) issues.push(`${title}: 会場が未入力です`);
@@ -1353,7 +1354,7 @@ async function syncEventsJson() {
     for (const ev of events) for (const sc of ev.schedules) {
       const names = sc.penlightNames || [], keep = names.filter(known);   // URLは途中で切れていることがあるので、名前の一覧のほうを使う
       if (keep.length === names.length) continue;
-      Object.assign(sc, penlightFields(keep, ev.isSpecialColor, { live: ev.id, day: dkey(sc.label) }));
+      Object.assign(sc, penlightFields(keep, ev.isSpecialColor, { live: ev.id, show: sc.id }));
       removed.push(`${ev.title} / ${dkey(sc.label)}: ${names.filter(n => !known(n)).join('、')}`);
     }
     console.log(removed.length ? ` ├─ 🪄 ペンライト: スプシにない名前を、設定URLから外しました\n${removed.map(r => ` │    ${r}`).join('\n')}` : ' ├─ 🪄 ペンライト: 出演者は、すべてスプシにいました');
