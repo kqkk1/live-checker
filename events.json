@@ -11884,6 +11884,58 @@
     "merch": []
   },
   {
+    "id": "42f17392-1f2b-8142-81ee-da02709121a0",
+    "icon": "🎤",
+    "title": "ミリシタ10th",
+    "brands": [
+      "ミリオン"
+    ],
+    "phase": "アソビストアプレミアム会員先行",
+    "phaseKind": "抽選",
+    "applyStartDate": "2026-12-07T21:00:00.000+09:00",
+    "deadline": "2027-01-04T23:59:00.000+09:00",
+    "lotteryDate": "2027-01-16",
+    "slots": [
+      {
+        "name": "アソビストアプレミアム会員先行",
+        "kind": "抽選",
+        "start": "2026-12-07T21:00:00.000+09:00",
+        "end": "2027-01-04T23:59:00.000+09:00",
+        "lottery": "2027-01-16"
+      }
+    ],
+    "eventDateStart": "2027-06-26",
+    "eventDateEnd": "2027-06-27",
+    "officialUrl": "https://idolmaster-official.jp/live_event/million_theater10th/",
+    "venue": "Kアリーナ横浜",
+    "mapUrl": "https://www.google.com/maps/search/?api=1&query=K%E3%82%A2%E3%83%AA%E3%83%BC%E3%83%8A%E6%A8%AA%E6%B5%9C",
+    "accessUrl": "https://www.google.com/search?q=K%E3%82%A2%E3%83%AA%E3%83%BC%E3%83%8A%E6%A8%AA%E6%B5%9C%20%E5%85%AC%E5%BC%8F%20%E3%82%A2%E3%82%AF%E3%82%BB%E3%82%B9",
+    "nearestStation": "新高島駅 徒歩5分 / 横浜駅 徒歩9分",
+    "isSpecialColor": false,
+    "isXR": false,
+    "schedules": [
+      {
+        "id": "42f17392-1f2b-81c0-8196-fddbe4e580b3",
+        "label": "Day1: 6月26日(土) 開場15:30/開演17:00",
+        "castCount": 0,
+        "castNames": [],
+        "penlightCastCount": 0,
+        "penlightNames": [],
+        "penlightUrl": "https://penlight-supporter.onrender.com/setlist"
+      },
+      {
+        "id": "42f17392-1f2b-816c-8c8b-f6b66fbad0cc",
+        "label": "Day2: 6月27日(日) 開場15:30/開演17:00",
+        "castCount": 0,
+        "castNames": [],
+        "penlightCastCount": 0,
+        "penlightNames": [],
+        "penlightUrl": "https://penlight-supporter.onrender.com/setlist"
+      }
+    ],
+    "merch": []
+  },
+  {
     "id": "40317392-1f2b-8014-b1d1-cdd6282351c6",
     "icon": "🎤",
     "title": "765×961合同",
