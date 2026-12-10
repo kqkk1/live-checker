@@ -587,6 +587,35 @@ function withImpliedEnd(slots, livePage, schedPages) {
   });
 }
 /**
+ * 「〜各公演前日23:00」のように、公演ごとの書き方になっている締切を、日時にする（最後の公演日の前日のその時刻）
+ *   AIはこの書き方を日時にできず、締切を空にする（xR LIVE REVIVAL・デレ15thPARTY の一般販売2次(先着)）。
+ *   締切が空だと、Notionの状況が「終了」になり、ポータルにも締切が出ないため、記事の文から補う。
+ *   記事に受付の名前があるときは、その名前のすぐ後ろ（200文字以内）にある書き方だけを使う（別の受付の締切を取らないため）
+ */
+function relativeDeadline(text, tier, lastDay) {
+  if (!text || !lastDay || /当日/.test(tier || '')) return '';
+  const t = String(text).normalize('NFKC'), key = String(tier || '').normalize('NFKC').replace(/\s/g, '');
+  const hits = [...t.matchAll(/各?公演日?の?前日[\s]*(\d{1,2})[:時](\d{2})?/g)].map(m => ({ at: m.index, hm: `${m[1].padStart(2, '0')}:${m[2] || '00'}` }));
+  if (!hits.length) return '';
+  const flat = t.replace(/\s/g, ''), pos = [];
+  for (let i = key ? flat.indexOf(key) : -1; i >= 0; i = flat.indexOf(key, i + 1)) pos.push(i);
+  let hm = '';
+  if (pos.length) {   // 空白を除いた文での位置に合わせて比べる
+    const at = h => t.slice(0, h.at).replace(/\s/g, '').length;
+    const near = hits.filter(h => pos.some(p => at(h) > p && at(h) - p <= 200));
+    if (!near.length) return '';
+    hm = near[0].hm;
+  } else {
+    const all = [...new Set(hits.map(h => h.hm))];
+    if (all.length !== 1) return '';   // 受付の名前が見つからず、時刻も複数あるときは、どれか分からないので補わない
+    hm = all[0];
+  }
+  if (Number(hm.slice(0, 2)) > 23) return '';
+  const d = new Date(`${lastDay.slice(0, 10)}T00:00:00+09:00`); d.setTime(d.getTime() - 864e5);
+  const prev = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo' }).format(d);
+  return `${prev}T${hm}:00+09:00`;
+}
+/**
  * 現在の受付枠の当落発表日（events.json に出す値）。基本は受付枠DBの値。
  * 受付枠の値が空のときだけ、ライブ行に手で入力された「当落発表日」を使う。ただし次の場合は使わない（古い写しの可能性があるため）
  *   ・先着・リセールの枠 ／ 受付の締切より前の日付 ／ 同じライブの別の受付枠の当落発表日と同じ日付（以前の枠の写し）
@@ -713,6 +742,31 @@ function liveViewChanged(live) {
   if (propText(live.properties['受付枠']) !== cur.name) return true;
   if (!eq(dateStart(live, '受付期間'), cur.start || cur.end) || !eq(dateEnd(live, '受付期間'), cur.start && cur.end ? cur.end : '')) return true;
   return effectiveLottery(live, cur, slots).source !== 'live' && !eq(dateStart(live, '当落発表日'), cur.lottery);
+}
+/**
+ * ライブ行の受付期間に手で終了日時が入れられていて、受付枠DBの同じ枠の締切が空のときは、その日時を受付枠DBの締切に写す。
+ *   ライブ行の受付期間は受付枠DBの写しで、同期のたびに受付枠DBに合わせて書き直す。そのため以前は、ライブ行だけを手で直すと、
+ *   次の同期で終了日時が消えていた（xR LIVE REVIVAL の一般販売2次(先着)）。
+ *   受付枠の名前と開始日時がライブ行と同じ枠だけに写す（前の枠の値が残っているだけの場合や、当日券の締切として自動で書いた値は写さない）
+ */
+async function adoptManualDeadlines() {
+  let n = 0;
+  for (const live of S.live.pages) {
+    const end = dateEnd(live, '受付期間'), start = dateStart(live, '受付期間'), name = propText(live.properties['受付枠']);
+    if (!end || !start || !name || isLocked(live) || Date.parse(end) <= Date.parse(start)) continue;
+    const scheds = schedPagesOfLive(live.id);
+    const slot = slotsOfLive(live.id).find(s => !s.end && !s.locked && s.name === name && sameDate(s.start, start));
+    if (!slot) continue;
+    const implied = withImpliedEnd([slot], live, scheds)[0].end;   // 当日券の締切（最後の公演の開演時刻）として、チェッカーが書いた値
+    if (implied && sameDate(implied, end)) continue;
+    const props = {}; put(S.slot.meta, props, '締切', end);
+    if (!Object.keys(props).length) continue;
+    try {
+      const u = await W.update({ page_id: slot.id, properties: props }); if (u) replacePage(S.slot, u);
+      n++; console.log(` ├─ ✍ ${titleOf(live, S.live.meta)}: ライブ行に入力された締切（${fmtJ(end)}）を、受付枠DBの「${name}」に写しました`);
+    } catch (e) { warn(`${titleOf(live, S.live.meta)}: ライブ行の締切を受付枠DBに写せませんでした（${e.message}）`); }
+  }
+  return n;
 }
 let _bh = null;
 const bodyHashes = () => (_bh = _bh || (readMeta().bodies || {}));   // ライブごとの、最後に作ったサイドピークの内容のハッシュ（変わったときだけ作り直す）
@@ -849,7 +903,13 @@ async function applyEvent(ev, article) {
   const tier = cleanTier(ev.ticket_tier);
   if (tier) {
     const kind = (ev.ticket_kind === '先着' || ev.ticket_kind === '抽選') ? ev.ticket_kind : (/先着/.test(tier) ? '先着' : '抽選');
-    const start = toNotionDate(ev.apply_start_date), end = toNotionDate(ev.deadline_date);
+    const start = toNotionDate(ev.apply_start_date);
+    let end = toNotionDate(ev.deadline_date);
+    if (start && !end) {   // 「〜各公演前日23:00」のような締切は、AIが空にするため、記事の文から補う（relativeDeadline）
+      const lastDay = (dateEnd(live, 'ライブ開催日') || dateStart(live, 'ライブ開催日') || ev.live_end_date || ev.live_date || '').slice(0, 10);
+      end = relativeDeadline(article.text, tier, lastDay);
+      if (end) console.log(` ├─ 🗓 「${tier}」の締切は公演ごとの書き方のため、最後の公演の前日（${fmtJ(end)}）としました`);
+    }
     const lot = isValidDate(ev.result_date_notion) ? toNotionDate(ev.result_date_notion) : '';
     const mine = S.slot.pages.filter(p => relIds(p, S.slot.rel.live).includes(live.id));
     let existing = mine.find(p => tierKey(toSlot(p).name) === tierKey(tier)) || mine.find(p => { const s = toSlot(p); return s.kind === kind && tierBase(s.name) === tierBase(tier); });
@@ -1344,6 +1404,7 @@ function buildEvents({ live, slot, sched, merch: mdb }, now = Date.now()) {
 async function syncEventsJson() {
   console.log('\n🌐 Notionの4つのDBから events.json を生成中...');
   await loadAll();   // 最新の状態を読み直す
+  await adoptManualDeadlines();   // ライブ行だけに手で入力された締切を、受付枠DBに写してから作る（写さないと、下の refreshLiveViews で消える）
   const { events, issues } = buildEvents(S);
   issues.forEach(warn);
   await refreshLiveViews();   // ライブ行の一覧表示用の列・サイドピークも、DBの今の内容に合わせる
@@ -1558,6 +1619,6 @@ async function run() {
   if (warns.length) { console.log(`\n⚠️ 確認が必要な点 (${warns.length}件)`); warns.forEach(w => console.log(' - ' + w)); }
 }
 
-module.exports = { presaleFromNews, siteSlugOf, goodsUrlsOf, venueKeyOf, venueOf, isGeneratedBlock, geminiJson, pickFallbacks, aiMessage, buildAiReport, aiState, resetAI: () => { aiDownStreak = 0; }, scrapeMerch, enrichPresale, upsertMerch, setAI, merchHashes, news, newsMessage, notify, warnMessage, readMeta, normalizeScheduleKeys, S, loadAll, applyEvent, buildEvents, buildBodyBlocks, pickCurrent, slotState, recordLog, isProcessed, syncEventsJson, syncOnly,
+module.exports = { relativeDeadline, adoptManualDeadlines, presaleFromNews, siteSlugOf, goodsUrlsOf, venueKeyOf, venueOf, isGeneratedBlock, geminiJson, pickFallbacks, aiMessage, buildAiReport, aiState, resetAI: () => { aiDownStreak = 0; }, scrapeMerch, enrichPresale, upsertMerch, setAI, merchHashes, news, newsMessage, notify, warnMessage, readMeta, normalizeScheduleKeys, S, loadAll, applyEvent, buildEvents, buildBodyBlocks, pickCurrent, slotState, recordLog, isProcessed, syncEventsJson, syncOnly,
   parseLabelDate, nameFromRemainder, penlightCast, groundCast, isXRLive, effectiveLottery, composeSchedLabel, splitDuplicateKeys, enforceShortName, normalizeBrands, buildPenlightUrl, cleanCastList, toNotionDate, put, relName, dkey, warns };
 if (require.main === module) run();
