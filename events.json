@@ -11000,6 +11000,53 @@
     ]
   },
   {
+    "id": "43f17392-1f2b-8162-ae91-f12f24479000",
+    "icon": "🎤",
+    "title": "FUTURE SPOTLIGHT",
+    "brands": [
+      "765AS"
+    ],
+    "phase": "事前登録",
+    "phaseKind": "先着",
+    "applyStartDate": "2026-12-25T14:00:00.000+09:00",
+    "deadline": "",
+    "lotteryDate": "",
+    "slots": [
+      {
+        "name": "事前登録",
+        "kind": "先着",
+        "start": "2026-12-25T14:00:00.000+09:00",
+        "end": "",
+        "lottery": ""
+      }
+    ],
+    "eventDateStart": "2027-02-14",
+    "eventDateEnd": "2027-02-14",
+    "officialUrl": "https://animonium.com/",
+    "venue": "パラゴンホール",
+    "mapUrl": "https://www.google.com/maps/search/?api=1&query=%E3%83%91%E3%83%A9%E3%82%B4%E3%83%B3%E3%83%9B%E3%83%BC%E3%83%AB",
+    "accessUrl": "https://www.google.com/search?q=%E3%83%91%E3%83%A9%E3%82%B4%E3%83%B3%E3%83%9B%E3%83%BC%E3%83%AB%20%E5%85%AC%E5%BC%8F%20%E3%82%A2%E3%82%AF%E3%82%BB%E3%82%B9",
+    "nearestStation": "BTSサイアム駅",
+    "isSpecialColor": false,
+    "isXR": false,
+    "schedules": [
+      {
+        "id": "43f17392-1f2b-8194-8380-d6255982fae8",
+        "label": "Day1: 2月14日(日) 開演11:00",
+        "castCount": 1,
+        "castNames": [
+          "星井美希"
+        ],
+        "penlightCastCount": 1,
+        "penlightNames": [
+          "星井美希"
+        ],
+        "penlightUrl": "https://penlight-supporter.onrender.com/setlist?live=43f173921f2b8162ae91f12f24479000&show=43f173921f2b81948380d6255982fae8&auto_cast=%E6%98%9F%E4%BA%95%E7%BE%8E%E5%B8%8C"
+      }
+    ],
+    "merch": []
+  },
+  {
     "id": "40317392-1f2b-8059-8c01-eb13b47dac3e",
     "icon": "🎤",
     "title": "デレ×ミリ合同",
