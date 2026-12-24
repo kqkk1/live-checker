@@ -1,7 +1,7 @@
 {
-  "checkedAt": "2026-12-24T15:16:18.284Z",
-  "count": 129,
-  "warnHash": "76e3a8654e5a",
+  "checkedAt": "2026-12-24T16:38:56.993Z",
+  "count": 130,
+  "warnHash": "156b6bdfcba4",
   "aiHash": "",
   "merch": {
     "https://shop.asobistore.jp/feature/cg_15th_for_your_one": "472c27b2ddd6",
@@ -38,6 +38,7 @@
     "42917392-1f2b-813c-9c21-c8d906537735": "b79f4267c0cb",
     "42f17392-1f2b-8142-81ee-da02709121a0": "0ec134b7ad6b",
     "43c17392-1f2b-8158-af81-eb307595bde9": "841bacca0bcc",
-    "43f17392-1f2b-8162-ae91-f12f24479000": "d83f3c8faf5c"
+    "43f17392-1f2b-8162-ae91-f12f24479000": "d83f3c8faf5c",
+    "44017392-1f2b-811b-84f4-c9c6b61f5109": "00e7723552cb"
   }
 }
