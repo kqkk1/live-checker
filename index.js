@@ -354,6 +354,16 @@ function cleanCastList(arr) {
   return out;
 }
 /**
+ * 物販・パンフレットのお知らせかどうか。こうした記事の名前は、出演者として登録しない
+ *   - パンフの内容紹介（対談や企画ページに載る人）を、AIが出演者と読み違えるため
+ *   - 見出しに「出演」「キャスト」がある記事（追加出演と物販をまとめたお知らせなど）は、これまで通り登録する
+ *   - 見出しがないとき（「再処理」でURLを直接読むとき）は、本文の先頭で判断する
+ */
+function isMerchArticle(article) {
+  const head = article?.title || String(article?.text || '').slice(0, 200);
+  return /物販|パンフ/.test(head) && !/出演|キャスト/.test(head);
+}
+/**
  * AIが返した出演者名を、記事の本文と照らし合わせる。本文に書かれていない名前は登録しない
  *   - AIの読み違い・書き間違い（「東雲庄一郎」「山下一輝」など）が、出演者に紛れ込まないようにするため
  *   - 全角半角・カタカナ/ひらがな・空白の違いは無視して探す（「アスラン＝BBII世」は「アスラン＝BBⅡ世」と同じ扱い）
@@ -976,7 +986,8 @@ async function applyEvent(ev, article) {
     const { text, key, name } = schedItems[i];
     const hasNameCol = !!sm2.properties['公演名'];
     const labelText = name && !hasNameCol && !text.includes(name) ? `${text} 「${name}」` : text;   // 「公演名」列がないDBでは、ラベルの末尾に公演名を付ける
-    const grounded = groundCast(cleanCastList(schedItems[i].cast), article.text);
+    const aiCast = isMerchArticle(article) ? [] : schedItems[i].cast;   // 物販・パンフの記事の名前は、出演者にしない
+    const grounded = groundCast(cleanCastList(aiCast), article.text);
     if (grounded.dropped.length) warn(`${liveTitle} / ${key}: 記事の本文に見つからない出演者名をAIが返したため、登録しませんでした（${grounded.dropped.join('、')}）\n　記事: ${article.url}`);
     const cast = grounded.keep;
     const d = parseLabelDate(text, liveStart);
@@ -1620,5 +1631,5 @@ async function run() {
 }
 
 module.exports = { relativeDeadline, adoptManualDeadlines, presaleFromNews, siteSlugOf, goodsUrlsOf, venueKeyOf, venueOf, isGeneratedBlock, geminiJson, pickFallbacks, aiMessage, buildAiReport, aiState, resetAI: () => { aiDownStreak = 0; }, scrapeMerch, enrichPresale, upsertMerch, setAI, merchHashes, news, newsMessage, notify, warnMessage, readMeta, normalizeScheduleKeys, S, loadAll, applyEvent, buildEvents, buildBodyBlocks, pickCurrent, slotState, recordLog, isProcessed, syncEventsJson, syncOnly,
-  parseLabelDate, nameFromRemainder, penlightCast, groundCast, isXRLive, effectiveLottery, composeSchedLabel, splitDuplicateKeys, enforceShortName, normalizeBrands, buildPenlightUrl, cleanCastList, toNotionDate, put, relName, dkey, warns };
+  parseLabelDate, nameFromRemainder, penlightCast, groundCast, isMerchArticle, isXRLive, effectiveLottery, composeSchedLabel, splitDuplicateKeys, enforceShortName, normalizeBrands, buildPenlightUrl, cleanCastList, toNotionDate, put, relName, dkey, warns };
 if (require.main === module) run();
