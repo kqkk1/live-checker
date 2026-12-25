@@ -10742,6 +10742,18 @@
     ],
     "merch": [
       {
+        "kind": "会場物販",
+        "name": "会場物販",
+        "url": "",
+        "start": "",
+        "end": "",
+        "lottery": "",
+        "dates": "2027年1月23日(土) 9:30～夜公演終了後30分程度\n2027年1月24日(日) 9:30～夜公演終了後30分程度",
+        "place": "幕張メッセ 正面広場",
+        "seiriken": "",
+        "free": "1/23(土) 10:30頃〜\n1/24(日) 10:30頃〜"
+      },
+      {
         "kind": "事前販売",
         "name": "販売ページはこちら",
         "url": "https://shop.asobistore.jp/feature/sidem_fbfes_wsi",
@@ -11487,12 +11499,19 @@
     "brands": [
       "シャニマス"
     ],
-    "phase": "ゲーム先行",
+    "phase": "アソビストア一般会員先行",
     "phaseKind": "抽選",
-    "applyStartDate": "2026-11-10T15:00:00.000+09:00",
-    "deadline": "2026-12-01T23:59:00.000+09:00",
-    "lotteryDate": "2026-12-12",
+    "applyStartDate": "2026-12-25T12:00:00.000+09:00",
+    "deadline": "2027-01-24T23:59:00.000+09:00",
+    "lotteryDate": "2027-02-06",
     "slots": [
+      {
+        "name": "アソビストア一般会員先行",
+        "kind": "抽選",
+        "start": "2026-12-25T12:00:00.000+09:00",
+        "end": "2027-01-24T23:59:00.000+09:00",
+        "lottery": "2027-02-06"
+      },
       {
         "name": "ゲーム先行",
         "kind": "抽選",
@@ -12337,8 +12356,10 @@
       {
         "id": "42f17392-1f2b-81c0-8196-fddbe4e580b3",
         "label": "Day1: 6月26日(土) 開場15:30/開演17:00",
-        "castCount": 0,
-        "castNames": [],
+        "castCount": 1,
+        "castNames": [
+          "765MILLIONSTARS"
+        ],
         "penlightCastCount": 0,
         "penlightNames": [],
         "penlightUrl": "https://penlight-supporter.onrender.com/setlist"
@@ -12346,8 +12367,10 @@
       {
         "id": "42f17392-1f2b-816c-8c8b-f6b66fbad0cc",
         "label": "Day2: 6月27日(日) 開場15:30/開演17:00",
-        "castCount": 0,
-        "castNames": [],
+        "castCount": 1,
+        "castNames": [
+          "765MILLIONSTARS"
+        ],
         "penlightCastCount": 0,
         "penlightNames": [],
         "penlightUrl": "https://penlight-supporter.onrender.com/setlist"
